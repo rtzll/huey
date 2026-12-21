@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+ <defs>
+  <linearGradient id="square" x2="0.35" y2="1"><stop stop-color="#29302c"/><stop offset="1" stop-color="#0b1214"/></linearGradient>
+  <linearGradient id="leaf" x2=".82" y2="1"><stop stop-color="#fff861"/><stop offset=".45" stop-color="#9ae720"/><stop offset="1" stop-color="#00b780"/></linearGradient>
+  <radialGradient id="iris" cx=".35" cy=".29" r=".7"><stop stop-color="#fff58b"/><stop offset=".56" stop-color="#ffbb27"/><stop offset="1" stop-color="#c07010"/></radialGradient>
+  <clipPath id="mask"><rect x="95" y="95" rx="188" width="834" height="834"/></clipPath>
+ </defs>
+ <g clip-path="url(#mask)">
+  <rect x="95" y="95" width="834" height="834" fill="url(#square)"/>
+  <path fill="url(#leaf)" d="M47 788Q131 412 266 420Q335 177 394 192Q580 206 699 380Q780 431 864 580Q883 623 825 620Q549 597 367 727Q539 651 839 667Q821 768 605 848L378 949H50Z"/>
+  <circle cx="539" cy="452" r="183" fill="#227540"/>
+  <circle cx="539" cy="442" r="177" fill="url(#leaf)"/>
+  <circle cx="539" cy="442" r="138" fill="url(#iris)" stroke="#252018" stroke-width="14"/>
+  <circle cx="566" cy="430" r="91" fill="#0b1014"/>
+  <circle cx="530" cy="385" r="30" fill="#fff"/><circle cx="601" cy="460" r="11" fill="#fcfadd"/>
+  <ellipse cx="784" cy="559" rx="21" ry="15" fill="#18522d" transform="rotate(32 784 559)"/>
+  <path fill="#01704b" opacity=".62" d="M136 480L157 751L207 432ZM236 379L286 659L337 305Z"/>
+ </g>
+</svg>

@@ -1,0 +1,8 @@
+/target/
+/.tear-failures/
+.DS_Store
+/node_modules/
+/.cloudflare/
+/.wrangler/
+/.dev.vars*
+/.env*

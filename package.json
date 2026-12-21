@@ -1,0 +1,12 @@
+{
+  "name": "huey",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "./scripts/web.sh",
+    "deploy": "cf deploy target/site"
+  },
+  "devDependencies": {
+    "cf": "1.2.0"
+  }
+}

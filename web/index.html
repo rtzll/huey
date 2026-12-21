@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5e5cf">
+<title>Huey · A chameleon color picker for macOS</title>
+<meta name="description" content="Feed Huey a drop of color in your browser. He catches it with his tongue, changes color, and copies the hex code. On macOS he can pick any pixel on your screen.">
+<link rel="canonical" href="https://huey.christianrotzoll.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Huey">
+<meta property="og:url" content="https://huey.christianrotzoll.com/">
+<meta property="og:title" content="Huey · A color picker with a tongue">
+<meta property="og:description" content="Feed Huey a drop of color. He wears it on his scales and copies the hex code to your clipboard.">
+<meta property="og:image" content="https://huey.christianrotzoll.com/social.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Huey, a green chameleon, catches a blue drop with his tongue. The palette below him shows the blue swatch selected and copied.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Huey · A color picker with a tongue">
+<meta name="twitter:description" content="Feed Huey a drop of color. He wears it on his scales and copies the hex code to your clipboard.">
+<meta name="twitter:image" content="https://huey.christianrotzoll.com/social.jpg">
+<meta name="twitter:image:alt" content="Huey, a green chameleon, catches a blue drop with his tongue. The palette below him shows the blue swatch selected and copied.">
+<link rel="icon" href="./perch.svg">
+<style>
+  @font-face { font-family: Inter; src: url("./Inter-Medium.ttf"); font-weight: 500; font-display: swap }
+  body { margin: 0; overflow: hidden; background: #f5e5cf; color: #302319; font: 500 1rem Inter, sans-serif }
+  main, canvas { width: 100vw; height: 100dvh; display: block }
+  main { position: relative; user-select: none }
+  canvas { touch-action: none; outline: none }
+  h1, p { position: absolute; margin: 0; pointer-events: none }
+  h1 { display: flex; align-items: flex-start; top: 5.8%; left: 5.25%; font: 800 clamp(36px, min(4.1vw, 6.55dvh), 92px)/.87 "Helvetica Neue", Arial, sans-serif; letter-spacing: -.071em }
+  h1::before { content: ""; background: currentColor; mask: url("./perch.svg") center/contain no-repeat; width: 1.18em; height: .96em; margin-right: .18em }
+  p { bottom: 6.5%; width: 100%; text-align: center; font-size: clamp(17px, min(2vw, 3.2dvh), 42px); letter-spacing: -.03em }
+  video, noscript { position: absolute; top: 46%; left: 50%; transform: translate(-50%, -50%); width: min(100%, 144dvh); aspect-ratio: 16/9; object-fit: cover }
+  noscript img { width: 100%; height: 100%; object-fit: cover }
+  canvas[hidden] ~ h1 { display: none }
+  canvas[hidden] ~ p { bottom: auto; top: min(calc(46% + 28.125vw + 2.5dvh), 89%); font-size: clamp(14px, 2.4dvh, 22px); text-wrap: balance }
+  @media (max-aspect-ratio: 11/10) {
+    h1 { left: 7%; font-size: clamp(36px, 8vw, 60px) }
+    p { bottom: 7.5%; font-size: clamp(18px, 4vw, 26px) }
+  }
+  @media (max-height: 480px) { p { bottom: 3% } h1 { top: 4% } }
+  [hidden] { display: none !important }
+</style>
+<main>
+  <canvas id="display" tabindex="0" aria-label="Feed Huey by clicking a drop. Drag Huey to lift him. Use the moon to put him to sleep. Click a swatch to wear and copy its color."></canvas>
+  <video hidden controls playsinline preload="none" src="./huey.mp4" aria-label="Huey catches blue and coral drops, then returns to a saved green swatch."></video>
+  <h1>Huey</h1>
+  <p role="status">Loading the glasshouse…</p>
+  <noscript>
+    <style>canvas, h1, p { display: none }</style>
+    <a href="./huey.mp4"><img src="./social.jpg" alt="Watch Huey pick colors">Watch Huey pick colors</a>
+  </noscript>
+</main>
+<script type="module">
+  const canvas = document.querySelector("canvas");
+  const hint = document.querySelector("p");
+  function fallback(error) {
+    console.warn(error);
+    canvas.hidden = true;
+    const video = document.querySelector("video");
+    video.poster = "./social.jpg";
+    video.preload = "metadata";
+    video.hidden = false;
+    hint.textContent = "Watch the demo or play with Huey in a WebGPU browser.";
+  }
+  canvas.addEventListener("runegpufallback", event => fallback(event.detail));
+  window.addEventListener("runepanic", event => fallback(event.detail));
+  try {
+    if (!await navigator.gpu?.requestAdapter()) throw Error("No WebGPU adapter available");
+    const [{ default: init }, archive] = await Promise.all([
+      import("./huey.js"), fetch("./huey_bg.wasm.gz"),
+    ]);
+    if (!archive.ok) throw Error("Huey download failed");
+    // Some hosts serve the file as gzip-encoded, which fetch decodes for us.
+    const bytes = archive.headers.get("Content-Encoding") === "gzip"
+      ? archive.body : archive.body.pipeThrough(new DecompressionStream("gzip"));
+    await init({ module_or_path: new Response(bytes, {
+      headers: { "Content-Type": "application/wasm" },
+    }) });
+    if (!canvas.hidden) {
+      hint.textContent = matchMedia("(pointer: coarse)").matches
+        ? "Tap a drop to feed Huey." : "Click a drop to feed Huey.";
+    }
+  } catch (error) {
+    fallback(error);
+  }
+</script>
+</html>

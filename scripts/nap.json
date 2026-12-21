@@ -1,0 +1,9 @@
+{"events":[
+  {"t":0.0,"type":"move","x":376,"y":300},
+  {"t":0.4,"type":"move","x":187,"y":204},
+  {"t":0.8,"type":"drag","x":140,"y":336,"dx":314,"dy":-142,"dur":1.1},
+  {"t":2.5,"type":"move","x":671,"y":276},
+  {"t":2.9,"type":"move","x":493,"y":91},
+  {"t":3.3,"type":"click","key":"sleep"},
+  {"t":5.2,"type":"click","key":"sleep"}
+]}

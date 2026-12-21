@@ -1,0 +1,263 @@
+use crate::{Huey, Pose};
+use gpu::util::DeviceExt;
+use rune::{
+    compose::{Compositor, DeviceKey, Frame},
+    wgpu as gpu,
+};
+
+struct Resources {
+    key: DeviceKey,
+    format: gpu::TextureFormat,
+    pipe: gpu::RenderPipeline,
+    group: gpu::BindGroup,
+    uniforms: gpu::Buffer,
+}
+
+// Premultiply before filtering so the transparent texels never bleed onto the skin.
+// Build the small mip chain once per device to keep scales stable in motion.
+fn surface(f: &Frame<'_, Huey>) -> gpu::TextureView {
+    let img = image::load_from_memory(include_bytes!("../assets/huey.png"))
+        .expect("Huey texture")
+        .into_rgba8();
+    let (mut w, mut h) = img.dimensions();
+    let size = gpu::Extent3d {
+        width: w,
+        height: h,
+        depth_or_array_layers: 1,
+    };
+    let mut bytes = img.into_raw();
+    for px in bytes.as_chunks_mut::<4>().0 {
+        let a = px[3] as u16;
+        for c in &mut px[..3] {
+            *c = ((*c as u16 * a + 127) / 255) as u8;
+        }
+    }
+    for _ in 1..5 {
+        let start = bytes.len() - (w * h * 4) as usize;
+        for y in 0..h / 2 {
+            for x in 0..w / 2 {
+                let at = start + ((2 * y * w + 2 * x) * 4) as usize;
+                for k in 0..4 {
+                    let v = |d: usize| bytes[at + k + d] as u16;
+                    let b = w as usize * 4;
+                    bytes.push(((v(0) + v(4) + v(b) + v(b + 4) + 2) / 4) as u8);
+                }
+            }
+        }
+        w /= 2;
+        h /= 2;
+    }
+    f.device
+        .create_texture_with_data(
+            f.queue,
+            &gpu::TextureDescriptor {
+                label: Some("Huey pigment"),
+                size,
+                mip_level_count: 5,
+                sample_count: 1,
+                dimension: gpu::TextureDimension::D2,
+                format: gpu::TextureFormat::Rgba8Unorm,
+                usage: gpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            Default::default(),
+            &bytes,
+        )
+        .create_view(&Default::default())
+}
+fn glasshouse(f: &Frame<'_, Huey>) -> gpu::TextureView {
+    let image = image::load_from_memory(include_bytes!("../web/glasshouse.png"))
+        .expect("Glasshouse plate")
+        .into_rgba8();
+    f.device
+        .create_texture_with_data(
+            f.queue,
+            &gpu::TextureDescriptor {
+                label: Some("Glasshouse"),
+                size: gpu::Extent3d {
+                    width: image.width(),
+                    height: image.height(),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: gpu::TextureDimension::D2,
+                format: gpu::TextureFormat::Rgba8Unorm,
+                usage: gpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            Default::default(),
+            image.as_raw(),
+        )
+        .create_view(&Default::default())
+}
+
+impl Resources {
+    fn new(f: &Frame<'_, Huey>) -> Self {
+        let uniforms = f.device.create_buffer(&gpu::BufferDescriptor {
+            label: Some("Pose"),
+            size: std::mem::size_of::<crate::motion::Uniforms>() as u64,
+            usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let shader = f.device.create_shader_module(gpu::ShaderModuleDescriptor {
+            label: Some("Chameleon"),
+            source: gpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("rig.wgsl"),
+                    include_str!("skin.wgsl"),
+                    include_str!("glass.wgsl"),
+                    include_str!("studio.wgsl")
+                )
+                .into(),
+            ),
+        });
+        let pipe = f
+            .device
+            .create_render_pipeline(&gpu::RenderPipelineDescriptor {
+                label: Some("Huey"),
+                layout: None,
+                vertex: gpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(gpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    targets: &[Some(gpu::ColorTargetState {
+                        format: f.format,
+                        blend: Some(gpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: gpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+        let tex = surface(f);
+        // Keep the Mac overlay free of extra texture allocations.
+        let plate = (f.rt.state.mode == crate::Mode::Glass).then(|| glasshouse(f));
+        let sampler = f.device.create_sampler(&gpu::SamplerDescriptor {
+            min_filter: gpu::FilterMode::Linear,
+            mag_filter: gpu::FilterMode::Linear,
+            mipmap_filter: gpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let group = f.device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("Skin"),
+            layout: &pipe.get_bind_group_layout(0),
+            entries: &[
+                gpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniforms.as_entire_binding(),
+                },
+                gpu::BindGroupEntry {
+                    binding: 1,
+                    resource: gpu::BindingResource::TextureView(&tex),
+                },
+                gpu::BindGroupEntry {
+                    binding: 2,
+                    resource: gpu::BindingResource::Sampler(&sampler),
+                },
+                gpu::BindGroupEntry {
+                    binding: 3,
+                    resource: gpu::BindingResource::TextureView(plate.as_ref().unwrap_or(&tex)),
+                },
+            ],
+        });
+        Self {
+            key: f.device_key(),
+            format: f.format,
+            pipe,
+            group,
+            uniforms,
+        }
+    }
+}
+#[derive(Default)]
+pub struct Scene {
+    gpu: Option<Resources>,
+    pose: Pose,
+    moving: bool,
+}
+impl Compositor<Huey> for Scene {
+    fn animating(&self) -> bool {
+        self.moving
+    }
+    fn release_gpu(&mut self) {
+        self.gpu = None;
+    }
+    fn render(&mut self, f: &mut Frame<'_, Huey>) {
+        if self
+            .gpu
+            .as_ref()
+            .is_none_or(|r| r.key != f.device_key() || r.format != f.format)
+        {
+            // Exercise the real copy callback in an isolated recording.
+            #[cfg(not(target_arch = "wasm32"))]
+            if f.rt.state.mode == crate::Mode::Glass && rune::is_headless() {
+                f.rt.use_clipboard(&rune::clipboard::memory());
+            }
+            self.gpu = Some(Resources::new(f));
+        }
+        let r = self.gpu.as_ref().unwrap();
+        let (w, h) = f.rt.window_viewport();
+        let linear = f.format.is_srgb()
+            || matches!(
+                f.format,
+                gpu::TextureFormat::Rgba16Float | gpu::TextureFormat::Rgba32Float
+            );
+        let s = &f.rt.state;
+        let params = self.pose.frame(
+            s,
+            w,
+            h,
+            (f.dt as f32).clamp(0.001, 0.1),
+            linear,
+            f.rt.system_reduced_motion(),
+        );
+        self.moving = self.pose.animating(s);
+        f.queue
+            .write_buffer(&r.uniforms, 0, bytemuck::bytes_of(&params));
+        let ui = f.ui.prepare_lists(
+            f.device,
+            f.queue,
+            &mut f.rt.text.atlas,
+            &[&f.rt.instances],
+            f.size,
+        );
+        f.ui.encode_layers(f.encoder);
+        let mut pass = f.encoder.begin_render_pass(&gpu::RenderPassDescriptor {
+            label: Some("Huey"),
+            color_attachments: &[Some(gpu::RenderPassColorAttachment {
+                view: f.target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: gpu::Operations {
+                    load: gpu::LoadOp::Clear(gpu::Color::TRANSPARENT),
+                    store: gpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&r.pipe);
+        pass.set_bind_group(0, &r.group, &[]);
+        if s.mode != crate::Mode::Desktop {
+            pass.draw(0..6, 0..1);
+        }
+        pass.draw(0..6, 1..2); // contact shadows
+        if params[4][1] > 0. {
+            pass.draw(0..6 * 48 * 12, 2..3);
+        } // inside the mouth
+        pass.draw(0..6 * 128 * 32, 3..5); // skin above / below jawline
+        if params[5][2] > 0. || params[15][3] > 0. {
+            pass.draw(0..6 * 144 * 12, 5..6);
+        }
+        f.ui.draw_range(&mut pass, f.format, ui[0].clone());
+    }
+}
