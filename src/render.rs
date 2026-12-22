@@ -1,5 +1,4 @@
 use crate::{Huey, Pose};
-use gpu::util::DeviceExt;
 use rune::{
     compose::{Compositor, DeviceKey, Frame},
     wgpu as gpu,
@@ -20,11 +19,7 @@ fn surface(f: &Frame<'_, Huey>) -> gpu::TextureView {
         .expect("Huey texture")
         .into_rgba8();
     let (mut w, mut h) = img.dimensions();
-    let size = gpu::Extent3d {
-        width: w,
-        height: h,
-        depth_or_array_layers: 1,
-    };
+    let (width, height) = (w, h);
     let mut bytes = img.into_raw();
     for px in bytes.as_chunks_mut::<4>().0 {
         let a = px[3] as u16;
@@ -32,7 +27,9 @@ fn surface(f: &Frame<'_, Huey>) -> gpu::TextureView {
             *c = ((*c as u16 * a + 127) / 255) as u8;
         }
     }
+    let mut mips = vec![(0usize, w, h)];
     for _ in 1..5 {
+        mips.push((bytes.len(), w / 2, h / 2));
         let start = bytes.len() - (w * h * 4) as usize;
         for y in 0..h / 2 {
             for x in 0..w / 2 {
@@ -47,49 +44,83 @@ fn surface(f: &Frame<'_, Huey>) -> gpu::TextureView {
         w /= 2;
         h /= 2;
     }
-    f.device
-        .create_texture_with_data(
-            f.queue,
-            &gpu::TextureDescriptor {
-                label: Some("Huey pigment"),
-                size,
-                mip_level_count: 5,
-                sample_count: 1,
-                dimension: gpu::TextureDimension::D2,
-                format: gpu::TextureFormat::Rgba8Unorm,
-                usage: gpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
+    let texture = f.device.create_texture(&gpu::TextureDescriptor {
+        label: Some("Huey pigment"),
+        size: gpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 5,
+        sample_count: 1,
+        dimension: gpu::TextureDimension::D2,
+        format: gpu::TextureFormat::Rgba8Unorm,
+        usage: gpu::TextureUsages::TEXTURE_BINDING | gpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (mip, (offset, mw, mh)) in mips.iter().enumerate() {
+        let len = (*mw as usize) * (*mh as usize) * 4;
+        f.queue.write_texture(
+            gpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: mip as u32,
+                origin: gpu::Origin3d::ZERO,
+                aspect: gpu::TextureAspect::All,
             },
-            Default::default(),
-            &bytes,
-        )
-        .create_view(&Default::default())
+            &bytes[*offset..*offset + len],
+            gpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(*mw * 4),
+                rows_per_image: Some(*mh),
+            },
+            gpu::Extent3d {
+                width: *mw,
+                height: *mh,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    texture.create_view(&Default::default())
 }
 fn glasshouse(f: &Frame<'_, Huey>) -> gpu::TextureView {
     let image = image::load_from_memory(include_bytes!("../web/glasshouse.png"))
         .expect("Glasshouse plate")
         .into_rgba8();
-    f.device
-        .create_texture_with_data(
-            f.queue,
-            &gpu::TextureDescriptor {
-                label: Some("Glasshouse"),
-                size: gpu::Extent3d {
-                    width: image.width(),
-                    height: image.height(),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: gpu::TextureDimension::D2,
-                format: gpu::TextureFormat::Rgba8Unorm,
-                usage: gpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            Default::default(),
-            image.as_raw(),
-        )
-        .create_view(&Default::default())
+    let (width, height) = (image.width(), image.height());
+    let texture = f.device.create_texture(&gpu::TextureDescriptor {
+        label: Some("Glasshouse"),
+        size: gpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: gpu::TextureDimension::D2,
+        format: gpu::TextureFormat::Rgba8Unorm,
+        usage: gpu::TextureUsages::TEXTURE_BINDING | gpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    f.queue.write_texture(
+        gpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: gpu::Origin3d::ZERO,
+            aspect: gpu::TextureAspect::All,
+        },
+        image.as_raw(),
+        gpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: Some(height),
+        },
+        gpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    texture.create_view(&Default::default())
 }
 
 impl Resources {

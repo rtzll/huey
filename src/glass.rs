@@ -147,7 +147,7 @@ pub fn controls(s: &Huey, mut root: El, w: f32, h: f32) -> El {
                 .size(2. * r, 2. * r)
                 .radius(r)
                 .cursor(Cursor::Pointer)
-                .on_press_tx(move |s: &mut Huey, tx| feed(s, i, p, mid, tx)),
+                .on_press(move |s: &mut Huey, tx: &mut Tx| feed(s, i, p, mid, tx)),
         );
     }
     if s.picking {
@@ -223,7 +223,7 @@ pub fn controls(s: &Huey, mut root: El, w: f32, h: f32) -> El {
                 .cursor(Cursor::Pointer)
                 .border(2.5 * k, Color::WHITE.alpha(if selected { 1. } else { 0. }))
                 .on_hover_change(move |s: &mut Huey, entered, _| s.hover_ink(c, center, entered))
-                .on_press_tx(move |s: &mut Huey, tx| {
+                .on_press(move |s: &mut Huey, tx: &mut Tx| {
                     s.pet.wake(s.time);
                     s.recall(c, tx)
                 })
@@ -247,7 +247,7 @@ pub fn controls(s: &Huey, mut root: El, w: f32, h: f32) -> El {
         .center()
         .gap(12. * k)
         .hover_fill(Color::WHITE.alpha(0.10))
-        .on_press_tx(Huey::copy_hex)
+        .on_press(Huey::copy_hex)
         .child(
             text(if copied { "Copied".into() } else { code })
                 .nowrap()

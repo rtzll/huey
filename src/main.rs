@@ -358,7 +358,7 @@ fn controls(s: &Huey, w: f32, h: f32, reduced: bool) -> El {
                     .size(d, d)
                     .radius(d / 2.)
                     .cursor(rune::Cursor::Pointer)
-                    .on_press_tx(move |s: &mut Huey, tx| s.strike(p, c, None, tx)),
+                    .on_press(move |s: &mut Huey, tx: &mut Tx| s.strike(p, c, None, tx)),
             );
         }
     } else {
@@ -471,7 +471,7 @@ fn controls(s: &Huey, w: f32, h: f32, reduced: bool) -> El {
                     .on_hover_change(move |s: &mut Huey, entered, _| {
                         s.hover_ink(c, center, entered)
                     })
-                    .on_press_tx(move |s: &mut Huey, tx| s.recall(c, tx))
+                    .on_press(move |s: &mut Huey, tx: &mut Tx| s.recall(c, tx))
                     .child(
                         el().size(d, d)
                             .radius(d / 2.)
@@ -500,7 +500,7 @@ fn controls(s: &Huey, w: f32, h: f32, reduced: bool) -> El {
             .cursor(rune::Cursor::Pointer)
             .hover_fill(ink.alpha(0.10))
             .press_fill(ink.alpha(0.18))
-            .on_press_tx(Huey::copy_hex)
+            .on_press(Huey::copy_hex)
             .child(caption(msg).nowrap())
     } else {
         caption("Click Huey to pick".into())
@@ -559,23 +559,17 @@ fn main() {
     let mut app = App::new(AppSpec::new("Huey", (300., 220.), || (), |_, _| el()))
         .windowless()
         .accessory();
-    let overlay = OverlaySpec {
-        name: "Huey",
-        size: SIZE,
-        edge: ScreenEdge::Top,
-        margin: 0.,
-        align: Align::Start,
-        inset: 0.,
-        interactive: true,
-        view,
-    }
-    .options(OverlayOptions {
-        placement: Some(OverlayPlacement::FullScreen),
-        input: OverlayInput::Regions,
-        ..Default::default()
-    })
-    .compositor(render::Scene::default())
-    .poll(Huey::poll);
+    let overlay = OverlaySpec::new("Huey", SIZE, view)
+        .edge(ScreenEdge::Top)
+        .align(Align::Start)
+        .interactive(true)
+        .options(OverlayOptions {
+            placement: Some(OverlayPlacement::FullScreen),
+            input: OverlayInput::Regions,
+            ..Default::default()
+        })
+        .compositor(render::Scene::default())
+        .poll(Huey::poll);
     let mut desktop = Huey::new(Mode::Desktop);
     let smoke_dir = (cfg!(debug_assertions) && has("--smoke"))
         .then(|| tempfile::tempdir().expect("private smoke test directory"));

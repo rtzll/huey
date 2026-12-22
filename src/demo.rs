@@ -2,7 +2,7 @@
 use crate::{Huey, Pick, Point};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::{Mode, rgb};
-use rune::{Color, El, Icon, el, icon};
+use rune::{Color, El, Icon, Tx, el, icon};
 
 pub const DROPS: [(Point, f32, u32); 5] = [
     ([376., 71.], 25., 0xff384e),
@@ -53,7 +53,7 @@ pub fn stage(s: &Huey, scene: El, w: f32, h: f32) -> El {
                     .size(2. * r, 2. * r)
                     .radius(r)
                     .hit()
-                    .on_press_tx(move |s: &mut Huey, tx| {
+                    .on_press(move |s: &mut Huey, tx: &mut Tx| {
                         s.receive(
                             Pick {
                                 x,
