@@ -60,6 +60,8 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo run --locked -- --smoke
 ```
 
+On macOS, the test suite renders the glasshouse offscreen and checks the chameleon and background separately. Run `MTL_DEBUG_LAYER=1 cargo test --locked metal_renders` to validate the shader bindings.
+
 The debug smoke check briefly presents a native overlay, exercises dragging, sleep and wake, simulates a catch, then verifies a final save on quit using a temporary directory. It leaves the system picker and clipboard alone.
 
 The [Tear properties](../src/tear.rs) cover swatch selection and restoration, drag cancellation and display bounds, sleep and wake, sampling, and clipboard behavior. They also check that the tapped glasshouse drop, tongue target, and copied pigment agree across viewport sizes and rotation. [Tear](https://github.com/anomalyco/tear) prints a minimized input and a `PBT_REPLAY` command on failure. Local examples live in the ignored `.tear-failures/` directory.

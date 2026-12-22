@@ -18,8 +18,8 @@ fn surface(f: &Frame<'_, Huey>) -> gpu::TextureView {
     let img = image::load_from_memory(include_bytes!("../assets/huey.png"))
         .expect("Huey texture")
         .into_rgba8();
-    let (mut w, mut h) = img.dimensions();
-    let (width, height) = (w, h);
+    let size = img.dimensions();
+    let (mut w, mut h) = size;
     let mut bytes = img.into_raw();
     for px in bytes.as_chunks_mut::<4>().0 {
         let a = px[3] as u16;
@@ -27,9 +27,8 @@ fn surface(f: &Frame<'_, Huey>) -> gpu::TextureView {
             *c = ((*c as u16 * a + 127) / 255) as u8;
         }
     }
-    let mut mips = vec![(0usize, w, h)];
-    for _ in 1..5 {
-        mips.push((bytes.len(), w / 2, h / 2));
+    const LEVELS: u32 = 5;
+    for _ in 1..LEVELS {
         let start = bytes.len() - (w * h * 4) as usize;
         for y in 0..h / 2 {
             for x in 0..w / 2 {
@@ -44,82 +43,61 @@ fn surface(f: &Frame<'_, Huey>) -> gpu::TextureView {
         w /= 2;
         h /= 2;
     }
-    let texture = f.device.create_texture(&gpu::TextureDescriptor {
-        label: Some("Huey pigment"),
-        size: gpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 5,
-        sample_count: 1,
-        dimension: gpu::TextureDimension::D2,
-        format: gpu::TextureFormat::Rgba8Unorm,
-        usage: gpu::TextureUsages::TEXTURE_BINDING | gpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    for (mip, (offset, mw, mh)) in mips.iter().enumerate() {
-        let len = (*mw as usize) * (*mh as usize) * 4;
-        f.queue.write_texture(
-            gpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: mip as u32,
-                origin: gpu::Origin3d::ZERO,
-                aspect: gpu::TextureAspect::All,
-            },
-            &bytes[*offset..*offset + len],
-            gpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(*mw * 4),
-                rows_per_image: Some(*mh),
-            },
-            gpu::Extent3d {
-                width: *mw,
-                height: *mh,
-                depth_or_array_layers: 1,
-            },
-        );
-    }
-    texture.create_view(&Default::default())
+    upload(f, "Huey pigment", size, LEVELS, &bytes)
 }
+
 fn glasshouse(f: &Frame<'_, Huey>) -> gpu::TextureView {
     let image = image::load_from_memory(include_bytes!("../web/glasshouse.png"))
         .expect("Glasshouse plate")
         .into_rgba8();
-    let (width, height) = (image.width(), image.height());
+    upload(f, "Glasshouse", image.dimensions(), 1, image.as_raw())
+}
+
+fn upload(
+    f: &Frame<'_, Huey>,
+    label: &str,
+    (width, height): (u32, u32),
+    levels: u32,
+    mut pixels: &[u8],
+) -> gpu::TextureView {
+    let mut size = gpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
     let texture = f.device.create_texture(&gpu::TextureDescriptor {
-        label: Some("Glasshouse"),
-        size: gpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
+        label: Some(label),
+        size,
+        mip_level_count: levels,
         sample_count: 1,
         dimension: gpu::TextureDimension::D2,
         format: gpu::TextureFormat::Rgba8Unorm,
         usage: gpu::TextureUsages::TEXTURE_BINDING | gpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    f.queue.write_texture(
-        gpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: gpu::Origin3d::ZERO,
-            aspect: gpu::TextureAspect::All,
-        },
-        image.as_raw(),
-        gpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(width * 4),
-            rows_per_image: Some(height),
-        },
-        gpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
+    for mip_level in 0..levels {
+        let stride = size.width * 4;
+        let (level, rest) = pixels.split_at((stride * size.height) as usize);
+        f.queue.write_texture(
+            gpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level,
+                origin: gpu::Origin3d::ZERO,
+                aspect: gpu::TextureAspect::All,
+            },
+            level,
+            gpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(stride),
+                rows_per_image: Some(size.height),
+            },
+            size,
+        );
+        pixels = rest;
+        size.width /= 2;
+        size.height /= 2;
+    }
+    debug_assert!(pixels.is_empty());
     texture.create_view(&Default::default())
 }
 
@@ -143,11 +121,54 @@ impl Resources {
                 .into(),
             ),
         });
+        // Metal needs an explicit layout for both the rig and fragment shaders.
+        let texture = |binding| gpu::BindGroupLayoutEntry {
+            binding,
+            visibility: gpu::ShaderStages::FRAGMENT,
+            ty: gpu::BindingType::Texture {
+                sample_type: gpu::TextureSampleType::Float { filterable: true },
+                view_dimension: gpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let bindings = f
+            .device
+            .create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
+                label: Some("Skin"),
+                entries: &[
+                    gpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: gpu::ShaderStages::VERTEX_FRAGMENT,
+                        ty: gpu::BindingType::Buffer {
+                            ty: gpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                    texture(1),
+                    gpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: gpu::ShaderStages::FRAGMENT,
+                        ty: gpu::BindingType::Sampler(gpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                    texture(3),
+                ],
+            });
+        let layout = f
+            .device
+            .create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
+                label: Some("Chameleon"),
+                bind_group_layouts: &[Some(&bindings)],
+                immediate_size: 0,
+            });
         let pipe = f
             .device
             .create_render_pipeline(&gpu::RenderPipelineDescriptor {
                 label: Some("Huey"),
-                layout: None,
+                layout: Some(&layout),
                 vertex: gpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs"),
@@ -181,7 +202,7 @@ impl Resources {
         });
         let group = f.device.create_bind_group(&gpu::BindGroupDescriptor {
             label: Some("Skin"),
-            layout: &pipe.get_bind_group_layout(0),
+            layout: &bindings,
             entries: &[
                 gpu::BindGroupEntry {
                     binding: 0,

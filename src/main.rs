@@ -633,6 +633,29 @@ mod tests {
     use super::*;
     use rune::{Env, Runtime};
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn metal_renders_the_chameleon_and_glasshouse_behind_the_controls() {
+        let mut scene = App::new(AppSpec::new("Huey", SIZE, glass::start, view))
+            .srgb_blend(false)
+            .compositor(render::Scene::default())
+            .headless_stepper(Default::default())
+            .unwrap();
+        let (frame, _) = scene.step_and_read_rgba().unwrap();
+        // The controls can render even when Metal drops the custom draw calls.
+        // Check the lime skin above the palette and the light glass behind it.
+        let mut skin = 0;
+        let mut glass = 0;
+        for y in 0..380 {
+            for &[r, g, b, _] in frame.row(y).unwrap().as_chunks::<4>().0 {
+                skin += usize::from(g > r.saturating_add(30) && g > b.saturating_add(50));
+                glass += usize::from(r > 180 && g > 170 && b > 140);
+            }
+        }
+        assert!(skin > 3_000, "missing chameleon: {skin} green pixels");
+        assert!(glass > 100_000, "missing glasshouse: {glass} light pixels");
+    }
+
     #[test]
     fn history_keeps_six_distinct_colors_in_stable_slots() {
         let mut s = Huey::new(Mode::Studio);

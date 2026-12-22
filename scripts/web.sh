@@ -20,6 +20,6 @@ cp docs/showcase.mp4 "$out/huey.mp4"
 fonts=$(cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown | python3 -c '
 import json,sys,pathlib
 print(next(pathlib.Path(p["manifest_path"]).parent / "assets"
-           for p in json.load(sys.stdin)["packages"] if p["name"]=="rune"))')
+           for p in json.load(sys.stdin)["packages"] if p["name"]=="rune-text-fonts"))')
 cp "$fonts"/web/Inter-*.ttf "$fonts"/*-LICENSE.txt "$out/"
 echo "Serve target/site on localhost or HTTPS"
