@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
 bytemuck = { version = "1", features = ["derive"] }
-rune = { git = "https://github.com/anomalyco/rune", rev = "14a50e516de01e6f0f5dc48a7d6e145e65578919" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 
@@ -35,4 +35,4 @@ cc = "1"
 debug = 0
 
 [dev-dependencies]
-tear-pbt = { git = "https://github.com/anomalyco/tear", rev = "130c9586b2a34d8070b599afb9b180dac6d25307" }
+tear-pbt = { git = "https://github.com/anomalyco/tear", rev = "25366e84aa78785a3c91a1d0e50982bbd2aaae0e" }
