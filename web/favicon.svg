@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="leaf" x1=".3" y1="0" x2=".62" y2="1">
+      <stop stop-color="#dcfc46"/>
+      <stop offset=".5" stop-color="#96e528"/>
+      <stop offset="1" stop-color="#05bc76"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="32" height="32" rx="7.5"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="32" height="32" fill="#15211e"/>
+    <path d="M-3 27Q1 13 6 13Q9 2 12 3.5Q20 5 24 11Q28 13.5 30 18Q31 20 28 20Q16 19.3 8 25Q15 21.8 29 22Q27 26 21 29L12 34H-3Z" fill="url(#leaf)"/>
+    <circle cx="17.5" cy="13" r="6.8" fill="#ffbf29" stroke="#14251e" stroke-width="1.5"/>
+    <circle cx="18" cy="12.8" r="4.3" fill="#101819"/>
+    <circle cx="16.5" cy="11.1" r="1.55" fill="white"/>
+  </g>
+</svg>

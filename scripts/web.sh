@@ -15,7 +15,7 @@ mkdir -p "$out"
 wasm-bindgen --target web --no-typescript --remove-name-section --out-dir "$out" --out-name huey \
     target/wasm/wasm32-unknown-unknown/web/huey.wasm
 gzip -nf -6 "$out/huey_bg.wasm"
-cp web/index.html web/social.jpg assets/menu/perch.svg "$out/"
+cp web/index.html web/social.jpg web/favicon.svg assets/menu/perch.svg "$out/"
 cp docs/showcase.mp4 "$out/huey.mp4"
 fonts=$(cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown | python3 -c '
 import json,sys,pathlib
