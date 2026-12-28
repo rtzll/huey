@@ -8,6 +8,8 @@ mod instinct;
 mod motion;
 use companion::{Activity, Companion};
 mod render;
+#[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+mod sampler_stub;
 #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
 mod smoke;
 #[cfg(test)]
@@ -24,7 +26,9 @@ struct Pick {
     y: f32,
     rgb: i32,
 }
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+use sampler_stub::{huey_begin, huey_cursor, huey_menu, huey_pointer};
+#[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn huey_begin();
     fn huey_pointer(w: *mut f32, h: *mut f32) -> Pick;
