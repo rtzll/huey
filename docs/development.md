@@ -60,6 +60,8 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo run --locked -- --smoke
 ```
 
+CI runs these checks on Linux with a [stand-in](../src/sampler_stub.rs) for the AppKit calls. Run `just check` on a Mac before pushing. The [macOS workflow](../.github/workflows/macos.yml) repeats the lints and tests on a hosted Mac for version tags or by hand with `gh workflow run macos.yml`.
+
 On macOS, the test suite renders the glasshouse offscreen and checks the chameleon and background separately. Run `MTL_DEBUG_LAYER=1 cargo test --locked metal_renders` to validate the shader bindings.
 
 The debug smoke check briefly presents a native overlay, exercises dragging, sleep and wake, simulates a catch, then verifies a final save on quit using a temporary directory. It leaves the system picker and clipboard alone.
