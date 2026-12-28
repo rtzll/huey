@@ -69,10 +69,19 @@
   window.addEventListener("runepanic", event => fallback(event.detail));
   try {
     if (!await navigator.gpu?.requestAdapter()) throw Error("No WebGPU adapter available");
-    const [{ default: init }, archive] = await Promise.all([
-      import("./huey.js"), fetch("./huey_bg.wasm.gz"),
+    const fetchBytes = async url => {
+      const res = await fetch(url);
+      if (!res.ok) throw Error(`Failed to fetch ${url} (${res.status})`);
+      return new Uint8Array(await res.arrayBuffer());
+    };
+    const [{ default: init }, archive, huey, glasshouse] = await Promise.all([
+      import("./huey.js"),
+      fetch("./huey_bg.wasm.gz"),
+      fetchBytes("./huey.png"),
+      fetchBytes("./glasshouse.png"),
     ]);
     if (!archive.ok) throw Error("Huey download failed");
+    globalThis.__hueyAssets = { huey, glasshouse };
     // Some hosts serve the file as gzip-encoded, which fetch decodes for us.
     const bytes = archive.headers.get("Content-Encoding") === "gzip"
       ? archive.body : archive.body.pipeThrough(new DecompressionStream("gzip"));

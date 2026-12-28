@@ -32,18 +32,38 @@ impl Instinct {
     }
 
     pub fn react(&mut self, kind: Reaction, now: f64) {
+        if !now.is_finite() {
+            return;
+        }
         // Vary the weight and tempo slightly while keeping recordings reproducible.
         self.reaction = Some((kind, now, 0.94 + 0.06 * (now * 7.31).sin() as f32));
     }
 
+    #[cfg(test)]
+    pub fn current(&self) -> Option<Reaction> {
+        self.reaction.map(|(kind, _, _)| kind)
+    }
+
+    pub fn nose_deadline(&self) -> Option<f64> {
+        self.nose_since
+            .filter(|since| since.is_finite())
+            .map(|since| since + 0.34)
+    }
+
     pub fn age(&self, now: f64, kind: Reaction) -> f32 {
+        if !now.is_finite() {
+            return 10.;
+        }
         self.reaction
             .filter(|(k, _, _)| *k == kind)
-            .map_or(10., |(_, t, gain)| (now - t) as f32 / gain)
+            .map_or(10., |(_, t, gain)| ((now - t).max(0.) as f32) / gain)
     }
 
     pub fn moving(&self, now: f64) -> bool {
-        self.reaction.is_some_and(|(_, t, _)| now - t < 1.65)
+        now.is_finite()
+            && self
+                .reaction
+                .is_some_and(|(_, t, _)| now >= t && now - t < 1.65)
     }
 
     pub fn weight(&self) -> f32 {
@@ -53,6 +73,9 @@ impl Instinct {
     pub fn sample(&mut self, p: Point, now: f64, near: bool) {
         use Reaction::*;
         let [x, y] = p;
+        if !x.is_finite() || !y.is_finite() || !now.is_finite() {
+            return;
+        }
         let nose = (x - 263.).hypot(y - 39.);
         // Rune can deliver a new pointer position after a poll at the same
         // timestamp. Accumulate that movement until the next clock step.
@@ -63,6 +86,9 @@ impl Instinct {
             return;
         };
         let dt = (now - prev) as f32;
+        if !dt.is_finite() || dt <= 0. {
+            return;
+        }
         let (dx, dy) = (x - px, y - py);
         let distance = dx.hypot(dy);
         let speed = distance / dt.max(0.004);
@@ -104,7 +130,8 @@ impl Instinct {
             return;
         }
         // Follow the curved dorsal ridge. A stationary cursor cannot pet him.
-        let ridge = 15. + 0.004 * (x - 122.).powi(2);
+        let ridge_dx = x - 122.;
+        let ridge = 15. + 0.004 * (ridge_dx * ridge_dx);
         if (53.0..=192.).contains(&x) && (y - ridge).abs() < 27. && speed < 430. {
             self.stroke += dx.abs().min(14.);
             if self.stroke > 37. && self.age(now, Stroke) > 0.88 {

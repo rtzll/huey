@@ -3,7 +3,7 @@
 use crate::{Huey, PALETTE_SIZE, Point, rgb};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
@@ -40,9 +40,10 @@ impl Saver {
                 let (slot, ready) = &*reader;
                 loop {
                     let next = {
+                        let guard = slot.lock().unwrap_or_else(|e| e.into_inner());
                         let mut pending = ready
-                            .wait_while(slot.lock().unwrap(), |p| p.next.is_none() && !p.closing)
-                            .unwrap();
+                            .wait_while(guard, |p| p.next.is_none() && !p.closing)
+                            .unwrap_or_else(|e| e.into_inner());
                         pending.next.take()
                     };
                     let Some(snapshot) = next else { break };
@@ -57,16 +58,16 @@ impl Saver {
 
     fn submit(&self, snapshot: Desktop) {
         let (slot, ready) = &*self.queue;
-        slot.lock().unwrap().next = Some(snapshot);
+        slot.lock().unwrap_or_else(|e| e.into_inner()).next = Some(snapshot);
         ready.notify_one();
     }
 
     pub fn finish(&self) {
-        let Some(worker) = self.worker.lock().unwrap().take() else {
+        let Some(worker) = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return;
         };
         let (slot, ready) = &*self.queue;
-        slot.lock().unwrap().closing = true;
+        slot.lock().unwrap_or_else(|e| e.into_inner()).closing = true;
         ready.notify_one();
         if worker.join().is_err() {
             eprintln!("Huey's save thread stopped unexpectedly");
@@ -132,12 +133,19 @@ impl Huey {
 
 impl Desktop {
     fn write(&self, path: &Path) -> io::Result<()> {
-        let dir = path.parent().unwrap();
+        let dir = path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(dir)?;
         // Replace the previous snapshot only after the new one is complete.
         let mut file = NamedTempFile::new_in(dir)?;
-        file.write_all(&serde_json::to_vec(self)?)?;
-        file.persist(path)?;
+        {
+            let mut writer = BufWriter::new(&mut file);
+            serde_json::to_writer(&mut writer, self)?;
+            writer.flush()?;
+        }
+        file.persist(path).map_err(|e| e.error)?;
         Ok(())
     }
 }
@@ -228,11 +236,11 @@ mod tests {
         rt.pointer_down(130., 700.);
         rt.pointer_move(1130., 650.);
         rt.frame(0.1);
-        assert!(rt.state.pet.carried && !file.exists());
+        assert!(rt.state.is_carried() && !file.exists());
         rt.pointer_up(1130., 650.);
         rt.frame(0.2);
         assert_eq!(rt.state.pet.location, Some([1024., 606.]));
-        assert!(!rt.state.pet.carried);
+        assert!(!rt.state.is_carried());
         drop(rt);
         assert!(file.exists());
         let restored = reopen(&file);
@@ -257,7 +265,7 @@ mod tests {
         assert_eq!(s.selected, Some(0));
         assert_eq!(s.from, rgb(0));
         assert_eq!(s.to, rgb(0));
-        assert!(!s.active() && s.copied < 0.);
+        assert!(!s.active() && !s.copied_visible(0.));
     }
 
     #[test]

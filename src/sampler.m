@@ -7,13 +7,24 @@ static NSColorSampler *sampler;
 static Pick result;
 static NSStatusItem *item;
 
+static NSRect primaryScreenFrame(void) {
+    NSScreen *screen = NSScreen.screens.firstObject;
+    return screen ? screen.frame : NSZeroRect;
+}
+
+static int clampByte(CGFloat component) {
+    if (component <= 0.0) return 0;
+    if (component >= 1.0) return 255;
+    return (int)lround(component * 255.0);
+}
+
 static Pick pointer(int32_t rgb) {
     NSPoint p = NSEvent.mouseLocation;
-    NSRect screen = NSScreen.screens.firstObject.frame;
+    NSRect screen = primaryScreenFrame();
     return (Pick){p.x - NSMinX(screen), NSMaxY(screen) - p.y, rgb};
 }
 Pick huey_pointer(float *width, float *height) {
-    NSRect screen = NSScreen.screens.firstObject.frame;
+    NSRect screen = primaryScreenFrame();
     *width = NSWidth(screen);
     *height = NSHeight(screen);
     return pointer(-2);
@@ -21,7 +32,7 @@ Pick huey_pointer(float *width, float *height) {
 
 Pick huey_cursor(float *width) {
     if (sampler) return pointer(-2);
-    *width = NSWidth(NSScreen.screens.firstObject.frame);
+    *width = NSWidth(primaryScreenFrame());
     return result;
 }
 
@@ -34,9 +45,9 @@ void huey_begin(void) {
             NSColor *s = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
             int rgb = -1;
             if (s) {
-                rgb = (int)lround(s.redComponent * 255) << 16 |
-                      (int)lround(s.greenComponent * 255) << 8 |
-                      (int)lround(s.blueComponent * 255);
+                rgb = clampByte(s.redComponent) << 16 |
+                      clampByte(s.greenComponent) << 8 |
+                      clampByte(s.blueComponent);
             }
             result = pointer(rgb);
             sampler = nil;

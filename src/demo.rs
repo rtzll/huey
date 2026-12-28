@@ -37,19 +37,29 @@ pub fn start() -> Huey {
 }
 
 pub fn stage(s: &Huey, scene: El, w: f32, h: f32) -> El {
-    let mut root = el()
-        .size(w, h)
-        .child(scene)
-        .on_pointer_move_local(move |s: &mut Huey, p, _| {
-            s.preview_pointer = Some(([p.x, p.y], w, h));
-            if s.picking {
-                s.target = [p.x, p.y];
-            }
-        });
-    if s.picking {
-        for ([x, y], r, ink) in DROPS {
+    let mut root =
+        el().size(w, h)
+            .child(scene)
+            .on_pointer_move_local(move |s: &mut Huey, p, tx| {
+                let now = tx.clock();
+                s.time = now;
+                let point = [p.x, p.y];
+                s.preview_pointer = Some((point, w, h));
+                if s.is_picking() {
+                    s.target = point;
+                } else {
+                    s.watch(point, w, h);
+                    s.schedule_wake(now, tx);
+                }
+            });
+    if s.is_picking() {
+        for (i, ([x, y], r, ink)) in DROPS.into_iter().enumerate() {
             root = root.child(
-                el().absolute(x - r, y - r)
+                el().key(crate::DROP_KEYS[i])
+                    .role("button")
+                    .focusable(true)
+                    .label(format!("Sample #{ink:06X}"))
+                    .absolute(x - r, y - r)
                     .size(2. * r, 2. * r)
                     .radius(r)
                     .hit()
@@ -68,7 +78,7 @@ pub fn stage(s: &Huey, scene: El, w: f32, h: f32) -> El {
         }
     }
     if let Some(([x, y], _, _)) = s.preview_pointer {
-        if s.picking {
+        if s.is_picking() {
             let ink = DROPS
                 .iter()
                 .find(|([a, b], r, _)| (a - x).hypot(b - y) <= *r)

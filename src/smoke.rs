@@ -40,10 +40,10 @@ pub fn verify(panel: OverlayHandle<Huey>, app: AppHandle<()>) {
         step(PointerInput::move_to(140., y + 44.));
         step(PointerInput::down(140., y + 44., left));
         step(PointerInput::move_to(370., y - 96.));
-        panel.update(|s, _| assert!(s.pet.carried));
+        panel.update(|s, _| assert!(s.is_carried()));
         step(PointerInput::up(370., y - 96., left));
         panel.update(move |s, _| {
-            assert!(!s.pet.carried && !s.picking && s.pet.landed.is_some());
+            assert!(!s.is_carried() && !s.is_picking() && s.pet.landed.is_some());
             assert_eq!(s.pet.position(w, h), [254., y - 140.]);
         });
         let click = |x, y| {
@@ -52,11 +52,11 @@ pub fn verify(panel: OverlayHandle<Huey>, app: AppHandle<()>) {
             step(PointerInput::up(x, y, left));
         };
         click(275., y - 122.);
-        panel.update(|s, _| assert!(s.pet.asleep));
+        panel.update(|s, _| assert!(s.is_asleep()));
         click(370., y - 76.);
         let (send, recv) = std::sync::mpsc::channel();
         panel.update(move |s, _| {
-            assert!(!s.pet.asleep && !s.picking);
+            assert!(!s.is_asleep() && !s.is_picking());
             eprintln!("Huey passed drag, drop, sleep and wake checks.");
             s.shot = s.time;
             s.target = [853., 174.];

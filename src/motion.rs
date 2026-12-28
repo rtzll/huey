@@ -16,6 +16,7 @@ pub struct Pose {
     gaze: Point,
     pitch: f32,
     sleep: f32,
+    target_doze: f32,
     lift: f32,
     previous_x: Option<f32>,
     magnification: [f32; 5],
@@ -24,9 +25,12 @@ pub struct Pose {
 }
 impl Pose {
     pub fn animating(&self, s: &Huey) -> bool {
-        // Aiming ends on click or Escape, but the neck and throat still
-        // need full-rate frames until the ready pose has relaxed.
-        s.active() || self.ready > 0.002
+        // Aiming ends on click or Escape, but the neck, throat, eyelid, and
+        // drop hover zoom still need frames until they have relaxed.
+        s.active()
+            || self.ready > 0.002
+            || (self.sleep - self.target_doze).abs() > 0.002
+            || self.magnification.iter().any(|&m| m > 0.002 && m < 0.998)
     }
 
     pub fn frame(
@@ -39,6 +43,13 @@ impl Pose {
         reduced: bool,
     ) -> Uniforms {
         let mut u = Uniforms::default();
+        let w = if w.is_finite() && w > 0. { w } else { 960. };
+        let h = if h.is_finite() && h > 0. { h } else { 540. };
+        let dt = if dt.is_finite() {
+            dt.clamp(0.001, 0.1)
+        } else {
+            0.016
+        };
         let time = s.time as f32;
         let age = s.age();
         use crate::instinct::Reaction::*;
@@ -61,7 +72,8 @@ impl Pose {
         let rise = pulse(wake, 0.24, 0.62, 0.70, 1.15);
         let (origin, k) = placement(s.studio(), w, h);
         let (pos, width) = s.body(w, h);
-        let hover = s.hovered.filter(|_| age > 0.82 && !s.picking);
+        let picking = s.is_picking();
+        let hover = s.hovered.filter(|_| age > 0.82 && !picking);
         // An orientation change can move a drop during the wind-up. Lock onto
         // its current center until the tongue returns, then resume tracking.
         let glass = (s.mode == crate::Mode::Glass).then(|| crate::glass::Layout::new(w, h));
@@ -74,7 +86,7 @@ impl Pose {
         let dx = facing * (goal[0] - pos[0] - width * 0.5) - width * 0.367;
         let dy = goal[1] - pos[1] - width * 0.096;
         let len = dx.hypot(dy).max(0.06 * width);
-        let engaged = s.studio() || s.pet.near || hover.is_some() || s.picking || age < 1.6;
+        let engaged = s.studio() || s.pet.near || hover.is_some() || picking || age < 1.6;
         let mut aim = if engaged {
             [dx / len, dy / len]
         } else {
@@ -89,7 +101,7 @@ impl Pose {
         if reduced {
             self.ready = 0.;
         } else {
-            self.ready += (s.picking as u8 as f32 - self.ready) * response(13.);
+            self.ready += (picking as u8 as f32 - self.ready) * response(13.);
         }
         let ready = self.ready;
         for (v, g) in self.gaze.iter_mut().zip(aim) {
@@ -141,17 +153,18 @@ impl Pose {
         };
         // The eye closes first. The neck then settles towards the feet. A
         // new pick can interrupt the transition at any point in the blink.
-        let doze = if let Some(t) = s.pet.sleep_at {
+        let doze = if let Some(t) = s.sleep_since() {
             ramp((s.time - t) as f32, 0., 0.74)
         } else if wake < 0.74 {
             // After a long nap the eye opens first, then the chin lifts
             // while the legs are still folded. Keep the feet under the hips.
             1. - ramp(wake, 0.17, 0.74)
-        } else if engaged || s.pet.carried {
+        } else if engaged || s.is_carried() {
             0.
         } else {
             ramp(age.min((s.time - s.pet.awake_at) as f32), 10.45, 11.8)
         };
+        self.target_doze = doze;
         self.sleep += (doze - self.sleep) * response(if doze < self.sleep { 16. } else { 10. });
         if reduced {
             self.sleep = doze;
@@ -163,7 +176,7 @@ impl Pose {
         };
         let freeze = reduced || s.resting();
         let displacement = pos[0] - self.previous_x.replace(pos[0]).unwrap_or(pos[0]);
-        let carried = s.pet.carried && !reduced;
+        let carried = s.is_carried() && !reduced;
         // The desktop is already under his feet on release. In the glasshouse
         // the feet should unfold on the way down and plant at the ledge.
         let release = s.pet.landed.map_or(2., |t| (s.time - t) as f32);
@@ -278,12 +291,12 @@ mod tests {
             let mut s = crate::glass::start();
             let mut pose = Pose::default();
             let dt = 1. / hz;
-            s.begin();
+            s.begin_at(0.);
             for _ in 0..hz as usize {
                 s.time += f64::from(dt);
                 pose.frame(&s, 1280., 800., dt, false, false);
             }
-            s.picking = false;
+            s.pet.activity = crate::companion::Activity::Awake { grab: None };
             assert!(!s.active(), "the initial wake animation has expired");
             let mut frames = 0;
             while pose.animating(&s) {

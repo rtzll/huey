@@ -12,12 +12,45 @@ struct Resources {
     uniforms: gpu::Buffer,
 }
 
+#[cfg(target_arch = "wasm32")]
+fn web_asset(name: &str) -> Option<Vec<u8>> {
+    use wasm_bindgen::JsCast;
+    let assets = js_sys::Reflect::get(&js_sys::global(), &"__hueyAssets".into()).ok()?;
+    let value = js_sys::Reflect::get(&assets, &name.into()).ok()?;
+    let array = value.dyn_into::<js_sys::Uint8Array>().ok()?;
+    Some(array.to_vec())
+}
+
+fn fallback_texture(f: &Frame<'_, Huey>, label: &str) -> gpu::TextureView {
+    upload(f, label, (1, 1), 1, &[0, 0, 0, 0])
+}
+
+fn mip_chain_bytes(mut w: u32, mut h: u32, levels: u32) -> usize {
+    let mut total = 0usize;
+    for _ in 0..levels {
+        total = total.saturating_add((w as usize).saturating_mul(h as usize).saturating_mul(4));
+        w = (w / 2).max(1);
+        h = (h / 2).max(1);
+    }
+    total
+}
+
 // Premultiply before filtering so the transparent texels never bleed onto the skin.
 // Build the small mip chain once per device to keep scales stable in motion.
 fn surface(f: &Frame<'_, Huey>) -> gpu::TextureView {
-    let img = image::load_from_memory(include_bytes!("../assets/huey.png"))
-        .expect("Huey texture")
-        .into_rgba8();
+    #[cfg(not(target_arch = "wasm32"))]
+    let decoded = rune::image::png_rgba8(include_bytes!("../assets/huey.png"));
+    #[cfg(target_arch = "wasm32")]
+    let decoded = web_asset("huey")
+        .ok_or_else(|| rune::image::ImageError("missing preloaded huey.png".into()))
+        .and_then(|raw| rune::image::png_rgba8(&raw));
+    let img = match decoded {
+        Ok(img) => img,
+        Err(e) => {
+            eprintln!("Could not decode Huey texture: {e:?}");
+            return fallback_texture(f, "Huey pigment fallback");
+        }
+    };
     let size = img.dimensions();
     let (mut w, mut h) = size;
     let mut bytes = img.into_raw();
@@ -28,15 +61,17 @@ fn surface(f: &Frame<'_, Huey>) -> gpu::TextureView {
         }
     }
     const LEVELS: u32 = 5;
+    let total = mip_chain_bytes(w, h, LEVELS);
+    bytes.reserve(total.saturating_sub(bytes.len()));
     for _ in 1..LEVELS {
         let start = bytes.len() - (w * h * 4) as usize;
+        let stride = w as usize * 4;
         for y in 0..h / 2 {
             for x in 0..w / 2 {
                 let at = start + ((2 * y * w + 2 * x) * 4) as usize;
                 for k in 0..4 {
                     let v = |d: usize| bytes[at + k + d] as u16;
-                    let b = w as usize * 4;
-                    bytes.push(((v(0) + v(4) + v(b) + v(b + 4) + 2) / 4) as u8);
+                    bytes.push(((v(0) + v(4) + v(stride) + v(stride + 4) + 2) / 4) as u8);
                 }
             }
         }
@@ -47,10 +82,19 @@ fn surface(f: &Frame<'_, Huey>) -> gpu::TextureView {
 }
 
 fn glasshouse(f: &Frame<'_, Huey>) -> gpu::TextureView {
-    let image = image::load_from_memory(include_bytes!("../web/glasshouse.png"))
-        .expect("Glasshouse plate")
-        .into_rgba8();
-    upload(f, "Glasshouse", image.dimensions(), 1, image.as_raw())
+    #[cfg(not(target_arch = "wasm32"))]
+    let decoded = rune::image::png_rgba8(include_bytes!("../web/glasshouse.png"));
+    #[cfg(target_arch = "wasm32")]
+    let decoded = web_asset("glasshouse")
+        .ok_or_else(|| rune::image::ImageError("missing preloaded glasshouse.png".into()))
+        .and_then(|raw| rune::image::png_rgba8(&raw));
+    match decoded {
+        Ok(image) => upload(f, "Glasshouse", image.dimensions(), 1, image.as_raw()),
+        Err(e) => {
+            eprintln!("Could not decode Glasshouse plate: {e:?}");
+            fallback_texture(f, "Glasshouse fallback")
+        }
+    }
 }
 
 fn upload(
@@ -248,16 +292,18 @@ impl Compositor<Huey> for Scene {
         if self
             .gpu
             .as_ref()
-            .is_none_or(|r| r.key != f.device_key() || r.format != f.format)
+            .is_some_and(|r| r.key != f.device_key() || r.format != f.format)
         {
+            self.gpu = None;
+        }
+        if self.gpu.is_none() {
             // Exercise the real copy callback in an isolated recording.
             #[cfg(not(target_arch = "wasm32"))]
             if f.rt.state.mode == crate::Mode::Glass && rune::is_headless() {
                 f.rt.use_clipboard(&rune::clipboard::memory());
             }
-            self.gpu = Some(Resources::new(f));
         }
-        let r = self.gpu.as_ref().unwrap();
+        let r = self.gpu.get_or_insert_with(|| Resources::new(f));
         let (w, h) = f.rt.window_viewport();
         let linear = f.format.is_srgb()
             || matches!(
