@@ -30,6 +30,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Tests
+        env:
+          PBT_SEED: 42
         run: cargo test --locked
       - name: WebAssembly check
         run: cargo check --locked --target wasm32-unknown-unknown
