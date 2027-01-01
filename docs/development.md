@@ -35,9 +35,10 @@ Use the Node.js version in `.node-version` and the WebAssembly tools above. The 
 
 ```sh
 npm ci
-npm run build
-npm run deploy -- --dry-run
+just dry-run
 ```
+
+`just dry-run` builds `target/site` and runs the pinned Cloudflare CLI without publishing.
 
 When ready to publish, sign in with `npm exec -- cf auth login` if needed and run `npm run deploy`. Check the HTTPS page on desktop and mobile, pick a drop, and reload to check the saved palette. Check that `/social.jpg` returns the 1200 × 630 JPEG and that the video plays with WebGPU disabled.
 
@@ -54,13 +55,15 @@ cargo run --locked -- --desk --script scripts/nap.json --video target/nap.mp4 --
 
 ## Tests and performance
 
+[`rust-toolchain.toml`](../rust-toolchain.toml) selects the Rust version CI uses. With [just](https://github.com/casey/just), rustup, the Xcode Command Line Tools, Python 3 and the Node.js version in `.node-version` installed, `just setup` fetches the toolchain, crates, `wasm-bindgen-cli` and npm packages.
+
 ```sh
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
+just check   # format check, Clippy, tests with PBT_SEED=42, wasm check
+just fmt     # apply formatting
 cargo run --locked -- --smoke
 ```
 
-CI runs these checks on Linux with a [stand-in](../src/sampler_stub.rs) for the AppKit calls. Run `just check` on a Mac before pushing. The [macOS workflow](../.github/workflows/macos.yml) repeats the lints and tests on a hosted Mac for version tags or by hand with `gh workflow run macos.yml`.
+CI runs the `just check` steps on Linux with a [stand-in](../src/sampler_stub.rs) for the AppKit calls. Run `just check` on a Mac before pushing. The [macOS workflow](../.github/workflows/macos.yml) repeats the lints and tests on a hosted Mac for version tags or by hand with `gh workflow run macos.yml`.
 
 On macOS, the test suite renders the glasshouse offscreen and checks the chameleon and background separately. Run `MTL_DEBUG_LAYER=1 cargo test --locked metal_renders` to validate the shader bindings.
 
@@ -68,9 +71,10 @@ The debug smoke check briefly presents a native overlay, exercises dragging, sle
 
 The [Tear properties](../src/tear.rs) cover swatch selection and restoration, drag cancellation and display bounds, sleep and wake, sampling, and clipboard behavior. They also check that the tapped glasshouse drop, tongue target, and copied pigment agree across viewport sizes and rotation. [Tear](https://github.com/anomalyco/tear) prints a minimized input and a `PBT_REPLAY` command on failure. Local examples live in the ignored `.tear-failures/` directory.
 
-Run 1,000 cases per property with a repeatable seed, or time the interaction thread over 2,000 selections and check the final saved color separately.
+Run 1,000 cases per property with a repeatable seed (`just stress 42`; a second argument changes the count), or time the interaction thread over 2,000 selections and check the final saved color separately.
 
 ```sh
+just stress 42
 PBT_SEED=42 PBT_MAX_RUNS=1000 PBT_STATS=1 cargo test --locked tear:: -- --nocapture --test-threads=1
 cargo test --locked --release --features record desktop::tests::save_latency -- --ignored --nocapture
 ```
