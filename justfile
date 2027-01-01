@@ -35,7 +35,7 @@ test:
 
 # Run only the Tear properties, with far more cases.
 stress seed="1" runs="1000":
-    PBT_SEED={{seed}} PBT_MAX_RUNS={{runs}} cargo test --locked tear::
+    PBT_SEED={{quote(seed)}} PBT_MAX_RUNS={{quote(runs)}} cargo test --locked tear::
 
 # Build the optimized native app binary.
 build:
