@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "./scripts/web.sh",
-    "deploy": "cf deploy target/site"
+    "deploy": "cf deploy target/site",
+    "dry-run": "cf deploy target/site --dry-run"
   },
   "devDependencies": {
     "cf": "1.4.0"

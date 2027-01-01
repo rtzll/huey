@@ -4,20 +4,42 @@ set shell := ["sh", "-eu", "-c"]
 default:
     @just --list
 
-# Format check, clippy, native tests, and wasm32 type check.
-check: fmt clippy test wasm-check
+alias clippy := lint
+alias deploy-dry-run := dry-run
 
-# Verify Rust formatting.
+# Install the pinned Rust toolchain, crates, wasm-bindgen CLI and npm packages.
+setup:
+    rustup toolchain install
+    cargo fetch --locked
+    version="$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/"/,"",$3); print $3; exit}' Cargo.lock)"; [ "$(target/tools/bin/wasm-bindgen --version 2>/dev/null || true)" = "wasm-bindgen $version" ] || cargo install wasm-bindgen-cli --version "$version" --locked --force --root target/tools
+    npm ci
+
+# Format check, Clippy, native tests, and wasm32 type check.
+check: fmt-check lint test wasm-check
+
+# Format Rust sources.
 fmt:
+    cargo fmt
+
+# Check Rust formatting without modifying files.
+fmt-check:
     cargo fmt --check
 
 # Run Clippy with warnings denied.
-clippy:
+lint:
     cargo clippy --locked --all-targets -- -D warnings
 
-# Run all unit, Metal, and Tear property/DST tests.
+# Run all unit, Metal, and Tear property/DST tests with a fixed property seed.
 test:
-    cargo test --locked
+    PBT_SEED="${PBT_SEED:-42}" cargo test --locked
+
+# Run only the Tear properties, with far more cases.
+stress seed="1" runs="1000":
+    PBT_SEED={{seed}} PBT_MAX_RUNS={{runs}} cargo test --locked tear::
+
+# Build the optimized native app binary.
+build:
+    cargo build --locked --release
 
 # Check the browser WebAssembly target.
 wasm-check:
@@ -28,8 +50,8 @@ web:
     ./scripts/web.sh
 
 # Dry-run Cloudflare Workers deployment from target/site.
-deploy-dry-run: web
-    npx cf deploy target/site --dry-run
+dry-run: web
+    npm run dry-run
 
 # Launch the macOS desktop overlay.
 run:
